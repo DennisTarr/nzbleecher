@@ -56,6 +56,8 @@ public sealed class FakeNntpServer : IDisposable
                 if (line.StartsWith("XFEATURE")) { zip = Compression; await Send(s, Compression ? "290 enabled\r\n" : "500 what\r\n"); continue; }
                 if (line.StartsWith("LIST COUNTS")) { await Send(s, "500 what\r\n"); continue; }
                 if (line.StartsWith("LIST ACTIVE")) { await Send(s, "215 list\r\n" + string.Concat(Groups.Select(g => $"{g.Key} {g.Value.Last} {g.Value.First} y\r\n")) + ".\r\n"); continue; }
+                if (line.StartsWith("ARTICLE ") && Articles.TryGetValue(line[9..^1], out var whole))
+                { await Send(s, "220 0 x\r\nFrom: a <a@b>\r\nSubject: file\r\n\r\n"); await s.WriteAsync(whole); continue; }
                 if (line.StartsWith("ARTICLE ")) { await Send(s, "220 0 x\r\nFrom: =?utf-8?Q?J=C3=BCrgen?= <a@b>\r\nSubject: Hallo\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n..dot\r\nGr\u00c3\u00bc\u00c3\u009fe\r\n.\r\n"); continue; }
                 if (line.StartsWith("GROUP "))
                 {
@@ -108,7 +110,7 @@ public sealed class FakeNntpServer : IDisposable
         var xml = new StringBuilder($"<file poster=\"demo &lt;demo@test&gt;\" date=\"1764500000\" subject=\"[1/1] - &quot;{name}&quot; yEnc (1/{parts})\"><groups><group>alt.binaries.test</group></groups><segments>");
         for (int p = 0; p < parts; p++)
         {
-            string id = $"{name}.{p + 1}@test";
+            string id = $"{Uri.EscapeDataString(name)}.{p + 1}@test"; // ids have no spaces
             int start = p * partSize, len = Math.Min(partSize, data.Length - start);
             Articles[id] = Encode(name, data, start, len, p + 1, parts);
             xml.Append($"<segment bytes=\"{len}\" number=\"{p + 1}\">{id}</segment>");
@@ -119,7 +121,7 @@ public sealed class FakeNntpServer : IDisposable
     public static byte[] Encode(string name, byte[] data, int start, int len, int part, int total)
     {
         var o = new MemoryStream();
-        void Text(string t) => o.Write(Encoding.Latin1.GetBytes(t));
+        void Text(string t) => o.Write(Encoding.UTF8.GetBytes(t));
         Text($"=ybegin part={part} total={total} line=128 size={data.Length} name={name}\r\n=ypart begin={start + 1} end={start + len}\r\n");
         int col = 0;
         for (int i = start; i < start + len; i++)

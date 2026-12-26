@@ -14,6 +14,8 @@ public sealed class FastList : ListView
     /// <summary>Column widths of all lists, saved in the settings. A list is identified by its column titles.</summary>
     public static Dictionary<string, int[]> Widths { get; set; } = [];
     private readonly string? _key;
+    /// <summary>The row whose content is shown elsewhere. It stays highlighted when nothing is selected in this list.</summary>
+    public Func<int, bool>? Current;
 
     public FastList(params (string Title, int Width, bool Right)[] columns)
     {
@@ -56,10 +58,52 @@ public sealed class FastList : ListView
         Invalidate();
     }
 
+    protected override void OnSelectedIndexChanged(EventArgs e)
+    {
+        base.OnSelectedIndexChanged(e);
+        if (Current is not null) Invalidate();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr w, IntPtr l);
+
+    /// <summary>Sorts or fills the list anew. Selected rows stay selected, and the focused one keeps its place in the window.</summary>
+    /// <param name="key">Identifies the content of a row, before and after.</param>
+    public void KeepPlace<T>(Func<int, T> key, Action refill) where T : notnull
+    {
+        int first = SelectedIndices.Count == 0 || !IsHandleCreated ? -1 : SelectedIndices[0];
+        if (first < 0) { refill(); return; }
+        int focused = (int)SendMessageW(Handle, 0x100C, -1, 1); // LVM_GETNEXTITEM, LVNI_FOCUSED
+        if (focused < 0 || !SelectedIndices.Contains(focused)) focused = first;
+        // thousands of selected rows would take long to select again
+        var wanted = SelectedIndices.Count > 2000 ? [key(focused)] : SelectedIndices.Cast<int>().Select(key).ToHashSet();
+        var anchor = key(focused);
+        int line = focused - (int)SendMessageW(Handle, 0x1027, 0, 0), page = (int)SendMessageW(Handle, 0x1028, 0, 0); // LVM_GETTOPINDEX, LVM_GETCOUNTPERPAGE
+
+        BeginUpdate();
+        try
+        {
+            refill();
+            int now = -1;
+            for (int i = 0; i < VirtualListSize; i++)
+            {
+                var k = key(i);
+                if (!wanted.Contains(k)) continue;
+                SelectedIndices.Add(i);
+                if (now < 0 && k.Equals(anchor)) now = i;
+            }
+            if (now < 0) return;
+            Items[now].Focused = true;
+            if (line < 0 || line >= page) return; // it was scrolled out of the window
+            int move = now - line - (int)SendMessageW(Handle, 0x1027, 0, 0);
+            if (move != 0) SendMessageW(Handle, 0x1014, 0, move * GetItemRect(now).Height); // LVM_SCROLL
+        }
+        finally { EndUpdate(); }
+    }
+
     private void PaintCell(object? sender, DrawListViewSubItemEventArgs e)
     {
         var cell = GetCell?.Invoke(e.ItemIndex, e.ColumnIndex) ?? new Cell("");
-        bool selected = SelectedIndices.Contains(e.ItemIndex);
+        bool selected = SelectedIndices.Contains(e.ItemIndex) || (Current?.Invoke(e.ItemIndex) == true && SelectedIndices.Count == 0);
         var rowColor = RowColor?.Invoke(e.ItemIndex) ?? BackColor;
         if (TableView && e.ItemIndex % 2 == 1) rowColor = Color.FromArgb(rowColor.R * 232 / 255, rowColor.G * 239 / 255, rowColor.B * 247 / 255);
         using (var back = new SolidBrush(selected ? SystemColors.Highlight : rowColor)) e.Graphics.FillRectangle(back, e.Bounds);

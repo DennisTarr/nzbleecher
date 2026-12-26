@@ -259,11 +259,13 @@ public sealed class DownloadEngine : IAsyncDisposable
         if (body is null) return SegmentState.Missing;
         var data = body.Value;
         var part = YEnc.Decode(data.Span);
+        string? name = NzbParser.NameFromArticle(file.Subject, part.Name);
         try
         {
             lock (file.IoLock)
             {
                 if (job.Removed) return SegmentState.Pending;
+                if (name is not null && file.Name != name) { file.Name = name; file.Dirty = true; }
                 file.Handle ??= File.OpenHandle(Path.Combine(job.Folder, file.TempName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, FileOptions.Asynchronous);
             }
             await RandomAccess.WriteAsync(file.Handle, data[..part.Length], part.Offset, ct);

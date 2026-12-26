@@ -137,9 +137,13 @@ public sealed partial class MainForm
             var c => _resultDown ? list.OrderByDescending(Key, StringComparer.OrdinalIgnoreCase) : list.OrderBy(Key, StringComparer.OrdinalIgnoreCase),
         };
         string Key(SiteResult r) => _resultSort == 5 ? r.Group : _resultSort == 6 ? r.Poster : _resultSort == 7 ? r.Engine : r.Name;
-        _resultRows = [.. sorted];
-        _results.SelectedIndices.Clear();
-        _results.SetCount(_resultRows.Count);
+        List<SiteResult> rows = [.. sorted];
+        _results.KeepPlace(r => (object)(r < _resultRows.Count ? _resultRows[r] : r), () =>
+        {
+            _resultRows = rows;
+            _results.SelectedIndices.Clear();
+            _results.SetCount(rows.Count);
+        });
         _resultInfo.Text = _resultText + (_resultRows.Count < _found.Count ? $", {_resultRows.Count:N0} shown" : "");
     }
 

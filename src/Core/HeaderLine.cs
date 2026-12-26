@@ -20,7 +20,6 @@ public sealed partial class HeaderLine
     [GeneratedRegex(@"\((\d+)/(\d+)\)", RegexOptions.RightToLeft)] private static partial Regex PartCounter();
     [GeneratedRegex(@"[\[(]\s*(\d+)\s*(?:/| of )\s*(\d+)\s*[\])]", RegexOptions.IgnoreCase)] private static partial Regex FileCounter();
     [GeneratedRegex("\"([^\"]+)\"")] private static partial Regex Quoted();
-    [GeneratedRegex(@"[^\s""\[\]()<>]+\.[A-Za-z][A-Za-z0-9]{1,4}(?=\s|$)")] private static partial Regex BareFile();
     [GeneratedRegex(@"(\.part\d+)?\.rar$|\.[r-z]\d\d$|\.vol\d+[+-]\d+(\.par2)?$|\.par2$|\.\d{3}$|\.(nzb|nfo|sfv|srr|srs|md5|zip|7z|jpe?g|png|txt|mkv|mp4|avi|mp3|flac|iso)$", RegexOptions.IgnoreCase)] private static partial Regex Ending();
     [GeneratedRegex(@"\byenc\b", RegexOptions.IgnoreCase)] private static partial Regex YEncWord();
     [GeneratedRegex(@"^((re|aw|fwd?|wg)(\[\d+\])?:\s*)+", RegexOptions.IgnoreCase)] private static partial Regex Reply();
@@ -78,7 +77,7 @@ public sealed partial class HeaderLine
         h.FileKey = Hash(rest, poster);
         var counter = FileCounter().Match(rest);
         if (counter.Success) { _ = int.TryParse(counter.Groups[2].Value, out h.Files); rest = rest.Remove(counter.Index, counter.Length); quoted = Quoted().Match(rest); }
-        string file = quoted.Success ? quoted.Groups[1].Value : BareFile().Match(rest) is { Success: true } b ? b.Value : "";
+        string file = quoted.Success ? quoted.Groups[1].Value : NzbParser.BareNameIn(rest);
         string stem = file.Trim();
         for (int i = 0; i < 3; i++)
         {

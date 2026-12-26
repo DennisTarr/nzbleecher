@@ -7,7 +7,8 @@ namespace NzbLeecher.Core;
 public static partial class NzbParser
 {
     [GeneratedRegex("\"([^\"]+)\"")] private static partial Regex Quoted();
-    [GeneratedRegex(@"([^\s\[\]()]+\.[A-Za-z0-9]{2,5})(?=\s|$)")] private static partial Regex BareName();
+    [GeneratedRegex(@"([^\s\[\]()""<>]+\.[A-Za-z0-9]{2,5})(?=\s|$)")] private static partial Regex BareName();
+    [GeneratedRegex(@"\.(rar|[r-z]\d\d|\d{3}|par2|nzb|nfo|sfv|srr|srs|md5|zip|7z|tar|gz|exe|iso|bin|cue|img|jpe?g|png|gif|bmp|webp|txt|pdf|epub|mobi|cbr|cbz|srt|sub|idx|mkv|mp4|m4v|avi|wmv|mov|mpe?g|ts|vob|flv|webm|mp3|flac|m4a|m4b|ogg|wav)$", RegexOptions.IgnoreCase)] private static partial Regex KnownEnding();
     [GeneratedRegex(@"\{\{(.+?)\}\}")] private static partial Regex NamePassword();
     [GeneratedRegex(@"\.vol\d+[+-]\d+\.par2$", RegexOptions.IgnoreCase)] private static partial Regex Volume();
 
@@ -69,8 +70,26 @@ public static partial class NzbParser
     {
         var q = Quoted().Match(subject);
         if (q.Success) return q.Groups[1].Value;
-        var b = BareName().Match(subject);
-        return b.Success ? b.Groups[1].Value : "";
+        return BareNameIn(subject);
+    }
+
+    /// <summary>File name in a subject without quotes. The name of a site like "example.tv" can stand before it, so known file endings win.</summary>
+    internal static string BareNameIn(string subject)
+    {
+        var names = BareName().Matches(subject).Select(m => m.Value).ToList();
+        return names.FindLast(n => KnownEnding().IsMatch(n)) ?? names.FirstOrDefault() ?? "";
+    }
+
+    /// <summary>
+    /// The name that the poster's program wrote into the article, when the subject does not state one clearly. Names in quotes are
+    /// right as they are; without quotes only a part of the name or something else can be recognised. Null: keep the present name.
+    /// </summary>
+    internal static string? NameFromArticle(string subject, string articleName)
+    {
+        var q = Quoted().Match(subject);
+        if (q.Success && Path.HasExtension(q.Groups[1].Value)) return null;
+        string name = SafeName(articleName, "");
+        return name.Length > 0 && (Path.HasExtension(name) || NameFromSubject(subject).Length == 0) ? name : null;
     }
 
     /// <summary>Turns any text into a plain file name: no folders, no reserved names.</summary>

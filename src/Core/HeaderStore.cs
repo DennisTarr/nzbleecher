@@ -45,7 +45,7 @@ public sealed class HeaderStore : IDisposable
     }
 
     /// <summary>Raise this when HeaderLine combines files to posts differently: stored headers are then combined again.</summary>
-    private const int Rules = 1;
+    private const int Rules = 2;
 
     private void Regroup()
     {
@@ -194,11 +194,12 @@ public sealed class HeaderStore : IDisposable
         return post;
     }
 
-    public string? FirstArticle(long fileId)
+    /// <summary>The articles of a file in their order.</summary>
+    public List<string> Articles(long fileId)
     {
         using var c = Prepare("SELECT segments FROM files WHERE id=$a", 1);
         c.Parameters[0].Value = fileId;
-        return c.ExecuteScalar() is byte[] b ? Unpack(b).First().Id : null;
+        return c.ExecuteScalar() is byte[] b ? Unpack(b).OrderBy(s => s.Number).Select(s => s.Id).ToList() : [];
     }
 
     public int DeleteOlder(DateTime limit)

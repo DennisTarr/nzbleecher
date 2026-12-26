@@ -18,7 +18,7 @@ public static class YEnc
         while (pos < body.Length)
         {
             var line = Line(body, ref pos);
-            if (line.StartsWith("=ybegin "u8)) { begin = Encoding.Latin1.GetString(line); break; }
+            if (line.StartsWith("=ybegin "u8)) { begin = (System.Text.Unicode.Utf8.IsValid(line) ? Encoding.UTF8 : Encoding.Latin1).GetString(line); break; }
         }
         if (begin is null) throw new InvalidDataException("no yEnc header");
         int save = pos;

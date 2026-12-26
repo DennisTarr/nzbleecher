@@ -34,6 +34,7 @@ public sealed partial class MainForm
     private List<PostSet> _posts = [];
     private List<(PostSet Set, PostFileRow? File)> _postRows = [];
     private string _shownGroup = "";
+    private readonly Label _shownName = new() { Dock = DockStyle.Top, Height = 24, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0), BackColor = Color.FromArgb(226, 236, 248), ForeColor = Color.FromArgb(0, 70, 140), UseMnemonic = false, AutoEllipsis = true };
     private int _groupSort = 0, _postSort = 4, _loadNumber;
     private bool _groupDown, _postDown, _fetchingList;
 
@@ -178,8 +179,10 @@ public sealed partial class MainForm
         var left = new Panel { Dock = DockStyle.Left, Width = Math.Clamp(_settings.GroupsWidth, 150, 1200) };
         left.SizeChanged += (_, _) => _settings.GroupsWidth = left.Width;
         left.Controls.Add(_myGroups);
-        page.Controls.AddRange([_postList, new Splitter { Dock = DockStyle.Left, Width = 4, BackColor = Color.FromArgb(200, 215, 232) }, left]);
-        _postList.BringToFront();
+        var right = new Panel { Dock = DockStyle.Fill };
+        right.Controls.AddRange([_postList, _shownName]);
+        page.Controls.AddRange([right, new Splitter { Dock = DockStyle.Left, Width = 4, BackColor = Color.FromArgb(200, 215, 232) }, left]);
+        right.BringToFront();
         AddTab("Browse Groups", page, Bar(
             G("Update", '\uE72C', Green, "Get new headers of the selected groups (F5)", () => Fetch(SelectedViews(), FetchKind.New, 0), true),
             Pair(Wide(Tool("Update all", '\uE895', Green, "Get new headers of all groups", () => Fetch(_views, FetchKind.New, 0))), G("Stop", '\uE711', Dark, "Stop the selected updates", () => SelectedViews().ForEach(v => v.Stop?.Cancel()))),
@@ -197,6 +200,7 @@ public sealed partial class MainForm
                 _ => v.Stop is not null && v.Part > 0 ? new Cell(v.State, v.Part) : new Cell(v.State, Color: v.State.StartsWith("Error") ? Color.Firebrick : Color.Gray),
             };
         };
+        _myGroups.Current = r => r < _views.Count && _views[r].Name == _shownGroup;
         _myGroups.SelectedIndexChanged += (_, _) => { if (SelectedViews() is [var v] && v.Name != _shownGroup) _ = LoadPostsAsync(v.Name); };
         _myGroups.ContextMenuStrip = GroupMenu();
 
@@ -236,7 +240,7 @@ public sealed partial class MainForm
         m.Items.Add(new ToolStripSeparator());
         Item(m.Items, "Copy name", () => Copy(string.Join(Environment.NewLine, SelectedViews().Select(v => v.Name))));
         Item(m.Items, "Unsubscribe", () => Subscribe(_groupList.Subscribed.Where(g => SelectedViews().Exists(v => v.Name == g.Name)).ToList(), false));
-        m.Opening += (_, e) => e.Cancel = _myGroups.SelectedIndices.Count == 0;
+        m.Opening += (_, e) => e.Cancel = SelectedViews().Count == 0;
         return m;
     }
 
@@ -263,7 +267,8 @@ public sealed partial class MainForm
         return d.ShowDialog(this) == DialogResult.OK && long.TryParse(d.Value.Replace(".", "").Replace(",", "").Trim(), out long n) && n > 0 ? n : null;
     }
 
-    private List<GroupView> SelectedViews() => _myGroups.SelectedIndices.Cast<int>().Where(i => i < _views.Count).Select(i => _views[i]).ToList();
+    private List<GroupView> SelectedViews() => _myGroups.SelectedIndices.Count == 0 ? _views.FindAll(v => v.Name == _shownGroup) // it is highlighted then
+        : _myGroups.SelectedIndices.Cast<int>().Where(i => i < _views.Count).Select(i => _views[i]).ToList();
     private List<(PostSet Set, PostFileRow? File)> SelectedPosts() => _postList.SelectedIndices.Cast<int>().Where(i => i < _postRows.Count).Select(i => _postRows[i]).ToList();
 
     private void LoadViews()
@@ -393,9 +398,13 @@ public sealed partial class MainForm
             rows.Add((p, null));
             if (_openPosts.TryGetValue(p.Id, out var files)) rows.AddRange(files.Select(f => (p, (PostFileRow?)f)));
         }
-        _postRows = rows;
-        _postList.SelectedIndices.Clear();
-        _postList.SetCount(rows.Count);
+        _shownName.Text = _shownGroup.Length > 0 ? _shownGroup : "No group selected";
+        _postList.KeepPlace(r => r < _postRows.Count ? (_postRows[r].Set.Id, _postRows[r].File?.Id ?? 0) : (0, 0), () =>
+        {
+            _postRows = rows;
+            _postList.SelectedIndices.Clear();
+            _postList.SetCount(rows.Count);
+        });
         _postCount.Text = shown == _posts.Count ? $"{shown:N0} posts" : $"{shown:N0} of {_posts.Count:N0}";
     }
 
@@ -446,28 +455,55 @@ public sealed partial class MainForm
             string group = _shownGroup;
             var file = p.File;
             var servers = _settings.ToServers();
-            byte[]? raw = await Task.Run(async () =>
+            var content = await Task.Run(async () =>
             {
-                string? article;
-                using (var s = new HeaderStore(HeaderFolder, group)) article = s.FirstArticle(file?.Id ?? s.LoadFiles(p.Set.Id)[0].Id);
-                foreach (var server in servers.Where(s => article is not null && s.Host.Length > 0))
+                List<string> articles;
+                using (var s = new HeaderStore(HeaderFolder, group)) articles = s.Articles(file?.Id ?? s.LoadFiles(p.Set.Id)[0].Id);
+                foreach (var server in servers.Where(s => s.Host.Length > 0))
                 {
                     using var c = new NntpConnection(server, _searchMeter);
                     await c.ConnectAsync(_stop.Token);
-                    var data = await c.ArticleAsync(article!, _stop.Token);
+                    var found = await ArticleContent.ReadAsync(c, articles, 30 << 20, _stop.Token);
                     await c.CloseAsync();
-                    if (data is not null) return data;
+                    if (found is not null) return found;
                 }
                 return null;
             });
-            if (raw is null) { MessageBox.Show(this, "No server has this message.", Text); return; }
-            var m = MimeKit.MimeMessage.Load(new MemoryStream(raw));
+            if (content is null) { MessageBox.Show(this, "No server has this message.", Text); return; }
+            if (content.Message is null) { ShowFile(content, file?.Subject ?? p.Set.Name, file?.Poster ?? p.Set.Poster, file?.Date ?? p.Set.Date); return; }
+            var m = MimeKit.MimeMessage.Load(new MemoryStream(content.Message));
             string body = m.TextBody ?? (m.HtmlBody is { } html ? System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", "")) : "(no text)");
-            if (body.Length > 500_000) body = body[..500_000] + "\n...";
-            new ReaderForm(m.Subject ?? p.Set.Name, m.From.ToString(), m.Date.ToLocalTime().ToString("f"), body).Show(this);
+            new ReaderForm(m.Subject ?? p.Set.Name, m.From.ToString(), m.Date.ToLocalTime().ToString("f"), Shorten(body)).Show(this);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { MessageBox.Show(this, "The message could not be read: " + e.Message, Text); }
+    }
+
+    private static Image? Picture(byte[] data)
+    {
+        try { return Image.FromStream(new MemoryStream(data)); } // the picture needs its stream open
+        catch (ArgumentException) { }
+        try
+        {   // WebP and others that Windows can read
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapDecoder.Create(new MemoryStream(data), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0]);
+            var stream = new MemoryStream();
+            png.Save(stream);
+            return Image.FromStream(stream);
+        }
+        catch (Exception e) when (e is NotSupportedException or IOException or ArgumentException or InvalidOperationException or OverflowException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+
+    private static string Shorten(string text) => text.Length > 500_000 ? text[..500_000] + "\n..." : text;
+
+    /// <summary>A yEnc file instead of a message: pictures and texts are shown, anything else is only described.</summary>
+    private void ShowFile(ArticleContent file, string subject, string poster, DateTime date)
+    {
+        string when = date.ToLocalTime().ToString("f");
+        if (file.AsText() is { } text) { new ReaderForm(subject, poster, when, Shorten(text)).Show(this); return; }
+        if (file.Data is not null && Picture(file.Data) is { } picture) { new ReaderForm(subject, poster, when, "", picture).Show(this); return; }
+        string name = file.FileName.Length > 0 ? $"{file.FileName}, {Format.Size(file.Size)}" : "damaged or incomplete";
+        MessageBox.Show(this, $"This is a file, not a message:\n{name}\n\nUse Download to get it.", Text);
     }
 
     /// <summary>The selected posts; of a post whose files are selected one by one only those files.</summary>
@@ -532,7 +568,7 @@ public sealed partial class MainForm
     {
         void Enable(List<ToolButton> buttons, bool on) { foreach (var b in buttons) if (b.Enabled != on) b.Enabled = on; }
         Enable(_needAllGroup, _allGroups.SelectedIndices.Count > 0);
-        Enable(_needMyGroup, _myGroups.SelectedIndices.Count > 0);
+        Enable(_needMyGroup, SelectedViews().Count > 0);
         Enable(_needPost, _postList.SelectedIndices.Count > 0);
         if (_tabs.Active == BrowseTab) _myGroups.Invalidate();
         int busy = _views.Count(v => v.Stop is not null);

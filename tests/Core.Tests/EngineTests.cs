@@ -40,6 +40,21 @@ public sealed class EngineTests : IDisposable
     }
 
     [Theory]
+    [InlineData("holiday pictures 01 (1/2)", "My holiday 01.jpg")] // no name in the subject
+    [InlineData("example.tv - My holiday 01.jpg yEnc (1/2)", "My holiday 01.jpg")] // only its end is recognised
+    [InlineData("&quot;clear.jpg&quot; yEnc (1/2)", "clear.jpg")]
+    public async Task File_gets_the_name_from_the_article_when_the_subject_is_unclear(string subject, string expected)
+    {
+        var xml = System.Text.RegularExpressions.Regex.Replace(_server.Post("My holiday 01.jpg", Data(8000, 5)), "subject=\"[^\"]*\"", $"subject=\"{subject}\"");
+        var job = Job(xml);
+        using var store = new QueueStore(Db);
+        await using var engine = new DownloadEngine(Settings(), store);
+        engine.Add(job, _dir);
+        await Run(engine, job);
+        Assert.Equal(expected, Path.GetFileName(job.Files[0].FinalPath));
+    }
+
+    [Theory]
     [InlineData(Fault.Hang)]
     [InlineData(Fault.HangMidBody)]
     [InlineData(Fault.Drop)]

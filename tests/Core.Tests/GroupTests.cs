@@ -37,6 +37,39 @@ public sealed class GroupTests : IDisposable
     }
 
     [Fact]
+    public void Site_name_in_front_of_an_unquoted_file_name_is_not_the_file()
+    {
+        string[] names = ["Show_122410_whole1_hd.avi.027", "Show_122410_whole1_hd.avi.004", "Show_122410_whole1_hd.avi.vol007+06.PAR2"];
+        var lines = names.Select((n, i) => Line($"example.tv - Something ({i + 20}/58) - {n} yEnc (01/78)")).ToList();
+        Assert.Single(lines.Select(l => l.SetKey).Distinct());
+        Assert.All(lines, l => Assert.Contains("Show_122410_whole1_hd", l.SetName));
+        Assert.NotEqual(lines[0].SetKey, Line("example.tv - Something (20/58) - Other_hd.avi.027 yEnc (01/78)").SetKey);
+        var job = NzbParser.Parse("<nzb>" + string.Concat(lines.Select((l, i) => $"<file subject=\"{l.Subject}\"><segments><segment bytes=\"1\" number=\"1\">{i}@a</segment></segments></file>")) + "</nzb>", "x");
+        Assert.Equal(names, job.Files.Select(f => f.Name));
+        Assert.Equal([false, false, true], job.Files.Select(f => f.IsPar2));
+    }
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(12_345, true)]
+    [InlineData(60_000, false)]
+    public async Task Reading_a_file_decodes_it(int size, bool shown)
+    {
+        var data = System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Smörgåsbord\r\n", size / 15 + 1)))[..size];
+        if (size == 100) data = "=ybegin"u8.ToArray().Concat(data).ToArray()[..100];
+        _server.Post("läs.txt", data);
+        var ids = Enumerable.Range(1, (data.Length + 4999) / 5000).Select(n => $"l%C3%A4s.txt.{n}@test").ToList();
+        using var c = new NntpConnection(Settings, new SpeedMeter());
+        await c.ConnectAsync(default);
+        var read = await ArticleContent.ReadAsync(c, ids, 20_000, default);
+        Assert.Null(read!.Message);
+        Assert.Equal(("läs.txt", (long)data.Length), (read.FileName, read.Size));
+        Assert.Equal(shown ? data : null, read.Data);
+        Assert.Equal(shown, read.AsText() is not null);
+        if (ids.Count > 1) Assert.Null((await ArticleContent.ReadAsync(c, ids[..1], 20_000, default))!.Data); // a piece only
+    }
+
+    [Fact]
     public void Files_with_other_names_belong_to_the_upload_named_in_front()
     {
         string[] names = ["My Title 1218._Screen.jpg", "My Title 1218.mp4.part01.rar", "My Title 1218.mp4.vol01+2.PAR2", "1218_title-x.nfo"];
