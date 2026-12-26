@@ -260,7 +260,8 @@ public sealed class NntpConnection(ServerSettings server, SpeedMeter meter) : ID
 }
 
 /// <summary>Counts received bytes and applies the overall speed limit.</summary>
-public sealed class SpeedMeter
+/// <param name="parent">Counts and limits everything that this meter counts, too.</param>
+public sealed class SpeedMeter(SpeedMeter? parent = null)
 {
     private long _total;
     private readonly object _lock = new();
@@ -272,6 +273,7 @@ public sealed class SpeedMeter
     public Task AddAsync(int bytes, CancellationToken ct)
     {
         Interlocked.Add(ref _total, bytes);
+        if (parent is not null) return parent.AddAsync(bytes, ct);
         long limit = Limit;
         if (limit <= 0) return Task.CompletedTask;
         double wait;

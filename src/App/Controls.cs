@@ -38,6 +38,11 @@ public sealed class FastList : ListView
     /// <summary>Double click on a row. The event of the base class depends on the release of the button and gets lost in virtual lists.</summary>
     public event Action? RowDoubleClick;
 
+    /// <summary>Where the last left click was. Mouse events of a list have the present place of the pointer instead.</summary>
+    public Point LastClick { get; private set; }
+    /// <summary>Left button pressed on a row.</summary>
+    public event Action<int>? RowPress;
+
     protected override void OnColumnWidthChanged(ColumnWidthChangedEventArgs e)
     {
         base.OnColumnWidthChanged(e);
@@ -46,10 +51,13 @@ public sealed class FastList : ListView
 
     protected override void WndProc(ref Message m)
     {
+        int at = m.Msg is 0x201 or 0x203 ? (int)m.LParam : 0;
+        if (m.Msg is 0x201 or 0x203) LastClick = new((short)at, (short)(at >> 16));
         base.WndProc(ref m);
-        if (m.Msg != 0x203) return; // WM_LBUTTONDBLCLK
-        int at = (int)m.LParam;
-        if (HitTest((short)at, (short)(at >> 16)).Item is not null) BeginInvoke(() => RowDoubleClick?.Invoke());
+        if (m.Msg is not (0x201 or 0x203) || HitTest((short)at, (short)(at >> 16)).Item is not { } item) return; // WM_LBUTTONDOWN, WM_LBUTTONDBLCLK
+        int row = item.Index;
+        if (m.Msg == 0x201) { if (RowPress is not null) BeginInvoke(() => RowPress(row)); }
+        else BeginInvoke(() => RowDoubleClick?.Invoke());
     }
 
     public void SetCount(int n)

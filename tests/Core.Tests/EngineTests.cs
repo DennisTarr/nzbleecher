@@ -148,6 +148,9 @@ public sealed class EngineTests : IDisposable
         await Run(engine, job);
         Assert.Equal(a, File.ReadAllBytes(job.Files[0].FinalPath!));
         Assert.Equal(["a.bin.7@test"], backup.Served.Keys);
+        Assert.All(engine.ServerMeters, m => Assert.True(m.TotalBytes > 5000)); // the speed of each server in the bot list
+        Assert.True(engine.ServerMeters[0].TotalBytes > 5 * engine.ServerMeters[1].TotalBytes);
+        Assert.Equal(engine.Meter.TotalBytes, engine.ServerMeters.Sum(m => m.TotalBytes));
     }
 
     [Fact]

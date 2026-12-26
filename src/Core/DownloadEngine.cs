@@ -19,6 +19,8 @@ public sealed class DownloadEngine : IAsyncDisposable
 
     public SpeedMeter Meter { get; } = new();
     public ConnectionInfo[] Connections { get; }
+    /// <summary>Received bytes of each server, in the order of the levels. Together they are Meter.</summary>
+    public SpeedMeter[] ServerMeters { get; }
     public event Action<NzbJob, NzbFile>? FileFinished;
     public event Action<NzbJob>? JobDownloaded;
     /// <summary>Given up because the servers do not have the post.</summary>
@@ -32,6 +34,7 @@ public sealed class DownloadEngine : IAsyncDisposable
     {
         _servers = servers;
         _store = store;
+        ServerMeters = servers.Select(_ => new SpeedMeter(Meter)).ToArray();
         Connections = servers.SelectMany((s, level) => Enumerable.Range(1, s.Connections).Select(i => new ConnectionInfo(s.Host, i, level))).ToArray();
         _jobs = store.Load();
         foreach (var job in _jobs) Prepare(job);
@@ -195,7 +198,7 @@ public sealed class DownloadEngine : IAsyncDisposable
                 if (connection is null)
                 {
                     info.Rest("Connecting ...");
-                    var fresh = new NntpConnection(server, Meter);
+                    var fresh = new NntpConnection(server, ServerMeters[info.Level]);
                     try { await fresh.ConnectAsync(ct); info.Link = connection = fresh; connectFailures = 0; }
                     catch (Exception e) when (!ct.IsCancellationRequested)
                     {

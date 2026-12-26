@@ -77,6 +77,10 @@ public sealed class AppSettings
     public string? OldLinkCommand { get; set; }
     /// <summary>Lists with alternating light and dark rows and column lines.</summary>
     public bool TableView { get; set; }
+    /// <summary>The bots at the bottom are grouped by server. Otherwise they are one flat list.</summary>
+    public bool GroupBots { get; set; } = true;
+    /// <summary>Servers whose bots are shown.</summary>
+    public HashSet<string> OpenBotServers { get; set; } = [];
     public int GraphWidth { get; set; } = 200;
     public int MinFreeGb { get; set; } = 5;
     public int LineMbit { get; set; } = 400;

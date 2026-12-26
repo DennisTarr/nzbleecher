@@ -86,6 +86,8 @@ public sealed class SettingsDialog : Form
 
         Page("Display");
         Check("Table view: alternating light and dark rows in all lists", s.TableView, v => s.TableView = v);
+        Check("Group the bots at the bottom by server", s.GroupBots, v => s.GroupBots = v);
+        Note("One row per server with the total speed and the number of working bots. Click the arrow to see its bots. Without the check mark all bots are in one list.");
         Check("Closing the window keeps the program running in the tray", s.CloseToTray, v => s.CloseToTray = v);
         Note("Downloads and DynaSearch go on. The tray icon is always there while the program runs: click it to open the window, right-click it and choose Close to end the program.");
 

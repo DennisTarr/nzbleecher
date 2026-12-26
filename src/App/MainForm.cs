@@ -22,7 +22,6 @@ public sealed partial class MainForm : Form
     private readonly List<SearchJob> _searchJobs = [];
     private readonly List<ToolButton> _needSearch = [];
     private readonly SpeedMeter _searchMeter = new();
-    private readonly FastList _connections = new(("#", 32, true), ("Server", 170, false), ("Bot action", 250, false), ("Progress", 80, false), ("Description", 460, false), ("Speed", 80, true));
     private readonly SpeedGraph _graph = new() { Dock = DockStyle.Left, Width = 200 };
     private readonly TrackBar _limit = new() { Dock = DockStyle.Left, Orientation = Orientation.Vertical, Minimum = 5, Maximum = 100, TickStyle = TickStyle.None, Width = 28, AutoSize = false };
     private readonly TextBox _filter = new() { PlaceholderText = "Search download queue", Width = 240 };
@@ -75,17 +74,7 @@ public sealed partial class MainForm : Form
         _toolbars.Controls.AddRange([right, left]);
         foreach (var (_, toolbar) in _pages) toolbar?.BringToFront();
 
-        _connections.GetCell = (r, c) =>
-        {
-            if (r >= _engine.Connections.Length) return new Cell("");
-            var x = _engine.Connections[r];
-            Color? color = x.Error ? Color.Firebrick : x.Busy ? null : Color.Gray;
-            return c switch
-            {
-                0 => new Cell($"{x.Number}", Color: color), 1 => new Cell(x.Server, Color: color), 2 => new Cell(x.Action, Color: color),
-                3 => x.Busy ? new Cell("", x.Progress) : new Cell(""), 4 => new Cell(x.Description), _ => new Cell(x.Busy ? $"{x.Speed / 1024:N0} KB/s" : ""),
-            };
-        };
+        BuildBots();
         _limit.Value = Math.Clamp(_settings.LimitPercent, 5, 100);
         _limit.ValueChanged += (_, _) => { _settings.LimitPercent = _limit.Value; ApplyLimit(); };
         _graph.Width = Math.Clamp(_settings.GraphWidth, 60, 3000);
@@ -695,7 +684,7 @@ public sealed partial class MainForm : Form
         }
         _queue.SetCount(_rows.Count);
         _unpack.SetCount(_unpackRows.Count);
-        _connections.SetCount(_engine.Connections.Length);
+        TickBots();
         CountTraffic();
         _servers.SetCount(_settings.Servers.Count);
         TickGroups();
