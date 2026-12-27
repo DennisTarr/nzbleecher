@@ -39,7 +39,7 @@ Save a search and nzbleecher repeats it for you, also from the tray. New posts a
 - Continues where it stopped after a restart or a crash
 
 **Finding**
-- Word search on NZBIndex, Binsearch and your own Newznab indexers
+- Word search on NZBIndex, Binsearch, NZBKing (needs a free account there, very long retention) and your own Newznab indexers
 - `nzblnk:` links with search engines and header search
 - DynaSearch for searches that repeat
 - Newsgroup browser: subscribe to groups, read headers, filter, preview, download

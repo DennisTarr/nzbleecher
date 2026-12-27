@@ -162,7 +162,7 @@ public sealed class SearchTests : IDisposable
         var post = await new SiteSearch(http).SearchAsync(Engine("NZBIndex"), "Head", default);
         Assert.Equal((1, 1, 9L, 10L), (post!.Files, post.MissingFiles, post.Segments, post.TotalSegments));
         Assert.Null(await new SiteSearch(http).SearchAsync(Engine("Binsearch"), "Head", default));
-        await Assert.ThrowsAsync<HttpRequestException>(() => new SiteSearch(http).SearchAsync(Engine("NZBKing"), "Head", default));
+        await Assert.ThrowsAsync<HttpRequestException>(() => new SiteSearch(http).SearchAsync(new("Page", EngineKind.WebPage, "https://x.test/?q={q}", "", "id=(.+?);", "https://x.test/{id}"), "Head", default));
     }
 
     private const string Index = "{\"data\":{\"content\":[{\"id\":\"342e199f\",\"name\":\"\\\"Some.rar\\\" yEnc\",\"poster\":\"a@b\",\"posted\":1795962255,\"size\":1566343387,\"fileCount\":3,\"complete\":true,\"groups\":[\"g.one\",\"g.two\"]}],\"page\":{\"size\":100,\"number\":0,\"totalElements\":137,\"totalPages\":2}}}";
@@ -179,7 +179,7 @@ public sealed class SearchTests : IDisposable
         string asked = "";
         var all = await Sites(u => { asked = u; return Index; }).ListAsync(HttpDefaults, new("some words", "Name <a@b>", "a.b.x", 30), null, default);
         Assert.EndsWith("/api/search?q=some%20words&max=100&page=0&poster=a%40b&groups=alt.binaries.x&maxage=30", asked);
-        var r = Assert.Single(all); // Binsearch is only the spare, NZBKing is for links
+        var r = Assert.Single(all); // Binsearch is only the spare, NZBKing is off without an account
         Assert.Equal((137, 1, "NZBIndex", ""), (r.Total, r.Next, r.Engine, r.Error));
         var x = r.Items.Single();
         Assert.Equal(("342e199f", "\"Some.rar\" yEnc", "a@b", 1566343387L, 3, (bool?)true, "g.one, g.two"), (x.Id, x.Name, x.Poster, x.Size, x.Files, x.Complete, x.Group));
@@ -288,6 +288,124 @@ public sealed class SearchTests : IDisposable
     [InlineData("https://idx.com/api/", "https://idx.com/api")]
     [InlineData("https://idx.com/x/api.php", "https://idx.com/x/api.php")]
     public void Newznab_address_is_completed(string address, string api) { Assert.Equal(api, Indexer("", address).Api); Assert.All(SearchEngine.Defaults, d => Assert.Null(d.Problem())); }
+
+    // nzbking.com as seen on 2026-12-27
+    private const string KingRow = "<div class='search-result'>\n<div class='search-select'><input type=\"checkbox\" name=\"nzb\" value=\"ID\"></div><div class='search-subject'>\n\n&quot;SUBJECT.rar&quot; yEnc \n\n<br>\n<a href=\"/nzb:ID/\" class=\"button\">NZB</a>\nparts: \n\n PARTS\n\nsize: 2GB\n\nfiletypes: \n\n.RAR\n\n<div id=\"ID\"></div></div>"
+        + "<div class='search-poster'>\n<a href=\"/poster/Me%20%3Cme@x.y%3E\"><span class=\"__cf_email__\">[email&#160;protected]</span></a></div><div class='search-groups'>\n\na.b.hou\n\n\nalt.test\n\n...<br>4 groups</div><div class='search-age'>\n465d\n</div></div>";
+    private static string KingPage(bool signedIn, params string[] rows) => (signedIn ? "<form action=\"/logout/\">" : "") + (rows.Length == 0 ? "" : "<form id=\"nzblist\"><div class='search-result'><div class='search-subject-hdr'>Subject</div></div>" + string.Concat(rows) + "</form><a href=\"/?q=x&amp;dl=1&amp;o=25\">more</a>");
+    private static string Row(string id, string subject, string parts) => KingRow.Replace("ID", id.PadLeft(24, '0')).Replace("SUBJECT", subject).Replace("PARTS", parts);
+
+    private sealed class King : HttpMessageHandler
+    {
+        public bool SignedIn, Broken;
+        public int Tries;
+        public string Password = "right one";
+        public List<string> Asked = [];
+        public string[] Rows = [Row("a1", "Other", "<span class=\"warning\">9/10</span>"), Row("b2", "Some.Head", "10/10")];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            string path = r.RequestUri!.PathAndQuery;
+            Asked.Add(path);
+            string text;
+            if (path == "/signin.html") text = "<input type=\"hidden\" name=\"csrfmiddlewaretoken\" value=\"tok\">";
+            else if (path == "/signin/")
+            {
+                Tries++;
+                string form = await r.Content!.ReadAsStringAsync(ct);
+                SignedIn = form.Contains("token=tok") && form.Contains("current-password=" + Password.Replace(' ', '+'));
+                text = SignedIn ? "{\"ok\": true, \"status\": 0}" : "{\"ok\": false, \"status\": 2}";
+            }
+            else if (path.StartsWith("/nzb:"))
+            {
+                if (!SignedIn) return new(System.Net.HttpStatusCode.Unauthorized) { Content = new StringContent("Sign-in required") };
+                text = $"<nzb><file poster=\"p\" date=\"1700000000\" subject=\"&quot;{(path.Contains("b2") ? "Some.Head" : "Other")}.rar&quot; yEnc (1/1)\"><groups><group>g</group></groups><segments><segment bytes=\"5\" number=\"1\">{path[5..].Trim('/')}@x</segment></segments></file></nzb>";
+            }
+            else text = Broken ? "<form action=\"/logout/\"><form id=\"nzblist\">new look" : KingPage(SignedIn, path.StartsWith("/?q=") ? Rows : []);
+            return new() { Content = new StringContent(text) };
+        }
+    }
+
+    private static SearchEngine KingEngine(string user, string password = "right one") => Engine("NZBKing") with { User = user, Key = password };
+
+    [Fact]
+    public async Task NzbKing_signs_in_lists_and_loads()
+    {
+        var site = new King();
+        var used = new List<string>();
+        void Note(string user) { lock (used) used.Add(user); }
+        NzbKing.Used += Note;
+        try
+        {
+            var s = new SiteSearch(new HttpClient(site));
+            var r = Assert.Single(await s.ListAsync([KingEngine("lists")], new("some words -not", "me@x.y", "a.b.hou"), null, default));
+            Assert.Equal(("", 2, -1, 1), (r.Error, r.Items.Count, r.Next, site.Tries));
+            Assert.Contains("/?q=%22some%20words%22%20-not&gr=alt.binaries.hou", site.Asked);
+            var x = r.Items[1];
+            Assert.Equal(("\"Some.Head.rar\" yEnc", "Me <me@x.y>", 2L << 30, (bool?)true, "alt.binaries.hou, alt.test"), (x.Name, x.Poster, x.Size, x.Complete, x.Group));
+            Assert.Equal((false, 465), (r.Items[0].Complete, (int)Math.Round((DateTime.UtcNow - x.Date).TotalDays)));
+            await s.ListAsync([KingEngine("lists")], new("x"), new Dictionary<string, int> { ["NZBKing"] = 25 }, default);
+            Assert.EndsWith("&o=25", site.Asked[^1]);
+            Assert.Equal(1, site.Tries); // the session is kept
+            site.SignedIn = false;
+            Assert.Contains("<segment", await s.NzbAsync(x, default)); // and renewed
+            Assert.Equal(2, site.Tries);
+            Assert.Empty((await s.ListAsync([KingEngine("lists")], new("x", "nobody"), null, default))[0].Items);
+            Assert.Contains("lists", used);
+        }
+        finally { NzbKing.Used -= Note; }
+    }
+
+    [Theory] // the site leaves the link to the next page out when a page has 24 results
+    [InlineData(25, 0, 25)]
+    [InlineData(25, 25, 50)]
+    [InlineData(24, 50, 75)]
+    [InlineData(5, 75, -1)]
+    [InlineData(0, 100, -1)]
+    public async Task NzbKing_goes_on_to_the_last_page(int rows, int start, int next)
+    {
+        var site = new King { Rows = [.. Enumerable.Range(1, rows).Select(i => Row($"{i:x}", "a", "1/1"))] };
+        var r = await new SiteSearch(new HttpClient(site)).ListAsync([KingEngine("pages")], new("x"), new Dictionary<string, int> { ["NZBKing"] = start }, default);
+        Assert.Equal((rows, next), (r[0].Items.Count, r[0].Next));
+    }
+
+    [Fact]
+    public async Task NzbKing_takes_only_an_nzb_with_the_header()
+    {
+        var site = new King();
+        var s = new SiteSearch(new HttpClient(site));
+        var post = await s.SearchAsync(KingEngine("finds"), "some_head", default);
+        Assert.Equal(1L, post!.Segments);
+        Assert.DoesNotContain(site.Asked, a => a.StartsWith("/nzb:") && a.Contains("a1"));
+        Assert.Null(await s.SearchAsync(KingEngine("finds"), "Unknown", default));
+        site.Rows = [];
+        Assert.Null(await s.SearchAsync(KingEngine("finds"), "some_head", default));
+    }
+
+    [Fact]
+    public async Task NzbKing_says_what_is_wrong()
+    {
+        var site = new King();
+        var s = new SiteSearch(new HttpClient(site));
+        async Task<string> Error(SearchEngine e) => (await s.ListAsync([e], new("x"), null, default))[0].Error;
+        Assert.Contains("needs a free account", await Error(Engine("NZBKing")));
+        Assert.Empty(site.Asked);
+        Assert.Contains("wrong, or the account has expired", await Error(KingEngine("wrong", "bad")));
+        Assert.Contains("wrong, or the account has expired", await Error(KingEngine("wrong", "bad")));
+        Assert.Equal(1, site.Tries); // not sent again and again
+        site.Password = "bad";
+        Assert.Equal("OK", await s.TestAsync(KingEngine("wrong", "bad"), default)); // Test tries again
+        site.Broken = true;
+        Assert.Contains("page has changed", await Error(KingEngine("wrong", "bad")));
+    }
+
+    [Fact]
+    public void NzbKing_account_is_used_once_a_week()
+    {
+        var now = new DateTime(2026, 12, 28);
+        Assert.True(NzbKing.IsDue(null, now));
+        Assert.False(NzbKing.IsDue(now.AddDays(-6), now));
+        Assert.True(NzbKing.IsDue(now.AddDays(-7), now));
+    }
 
     private sealed class Handler(Func<string, string> reply) : HttpMessageHandler
     {

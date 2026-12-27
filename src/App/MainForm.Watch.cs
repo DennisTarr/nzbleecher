@@ -212,7 +212,7 @@ public sealed partial class MainForm
 
     private async Task CheckOneAsync(SavedSearch s)
     {
-        var engines = _settings.ActiveEngines.Where(e => e.Kind != EngineKind.WebPage && (_settings.WatchFreeSites || e.Kind is not (EngineKind.NzbIndex or EngineKind.Binsearch))).ToList();
+        var engines = _settings.ActiveEngines.Where(e => e.Kind is not (EngineKind.WebPage or EngineKind.NzbKing) && (_settings.WatchFreeSites || e.Kind is not (EngineKind.NzbIndex or EngineKind.Binsearch))).ToList();
         if (engines.Count == 0) { s.Status = "Error: add a Newznab indexer, or allow NZBIndex and Binsearch in Settings > DynaSearch"; return; }
         var (found, errors) = await s.CheckAsync(new SiteSearch(SearchJob.Http), engines, _matchStore.Keys(s.Id), DateTime.UtcNow, _stop.Token);
         if (_closing || !_settings.SavedSearches.Contains(s)) return;

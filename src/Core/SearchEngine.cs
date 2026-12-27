@@ -12,21 +12,26 @@ public enum EngineKind
     Newznab,
     /// <summary>Any page with links to NZBs. Finds one post by its header, for NZB links only.</summary>
     WebPage,
+    /// <summary>nzbking.com: its pages, with a free account.</summary>
+    NzbKing,
 }
 
 /// <summary>A search engine. LinkPattern and NzbAddress describe a web page: the first group of the pattern replaces {id}.</summary>
 public sealed record SearchEngine(string Name, EngineKind Kind, string Address, string Key = "", string LinkPattern = "", string NzbAddress = "")
 {
+    /// <summary>For sites with an account, Key is the password then.</summary>
+    public string User { get; init; } = "";
+
     // Addresses and patterns follow NZB Monkey Go (MIT licence, Tensai).
     public static readonly SearchEngine[] Defaults =
     [
         new("NZBIndex", EngineKind.NzbIndex, "https://nzbindex.com"),
         new("Binsearch", EngineKind.Binsearch, "https://binsearch.info"),
-        new("NZBKing", EngineKind.WebPage, "https://nzbking.com/?q={words}", "", "href=\"/nzb:(.+?)/\"", "https://nzbking.com/nzb:{id}/"),
+        new("NZBKing", EngineKind.NzbKing, "https://www.nzbking.com"),
     ];
 
     /// <summary>Whether a new or restored engine starts enabled.</summary>
-    public bool DefaultEnabled => true;
+    public bool DefaultEnabled => Kind != EngineKind.NzbKing; // needs an account
 
     public string Base => Address.TrimEnd('/');
 

@@ -156,6 +156,9 @@ public sealed class AppSettings
         SearchEngines ??= SearchEngine.Defaults.Select(d => EngineEntry.From(d,
             SearchSites is null ? d.DefaultEnabled : SearchSites.Contains(d.Name))).ToList();
         SearchSites = null;
+        // Until version 0.8.9 NZBKing was a plain web page without an account. The site no longer allows that.
+        foreach (var e in SearchEngines.Where(e => e.Kind == EngineKind.WebPage && e.Address.Contains("nzbking.com", StringComparison.OrdinalIgnoreCase)))
+            (e.Kind, e.Address, e.LinkPattern, e.NzbAddress, e.Enabled) = (EngineKind.NzbKing, SearchEngine.Defaults.First(d => d.Kind == EngineKind.NzbKing).Address, "", "", false);
         if (Servers.Count > 0 || Host.Length == 0) return this;
         File.Copy(FilePath, FilePath + ".v02.bak", true);
         Servers.Add(new() { Host = Host, Port = Port, UseTls = UseTls, User = User, PasswordProtected = ServerPasswordProtected, Connections = Connections });

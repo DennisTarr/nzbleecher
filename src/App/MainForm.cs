@@ -75,6 +75,7 @@ public sealed partial class MainForm : Form
         foreach (var (_, toolbar) in _pages) toolbar?.BringToFront();
 
         BuildBots();
+        BuildAccounts();
         _limit.Value = Math.Clamp(_settings.LimitPercent, 5, 100);
         _limit.ValueChanged += (_, _) => { _settings.LimitPercent = _limit.Value; ApplyLimit(); };
         _graph.Width = Math.Clamp(_settings.GraphWidth, 60, 3000);
@@ -691,6 +692,7 @@ public sealed partial class MainForm : Form
         TickServerErrors();
         TickSearch();
         TickWatch();
+        TickAccounts();
         TrayText();
         _searches.SetCount(_searchJobs.Count);
         bool search = _searches.SelectedIndices.Count > 0;

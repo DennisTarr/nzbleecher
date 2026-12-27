@@ -11,6 +11,8 @@ namespace NzbLeecher.Core;
 /// <summary>A post in the result list. Complete is null when the engine does not say. Nzbs are the addresses to try; they can contain a key, never log them.</summary>
 public sealed record SiteResult(string Id, string Name, string Poster, DateTime Date, long Size, int Files, bool? Complete, string Group, string Engine, IReadOnlyList<string> Nzbs)
 {
+    /// <summary>The engine with its account when the NZB needs one.</summary>
+    public SearchEngine? Account { get; init; }
     /// <summary>Name of the download: the file name without its ending when the subject has one.</summary>
     public string Title => HeaderLine.Create(Name, "", Date, "", 0).SetName;
 }
@@ -51,6 +53,7 @@ public sealed partial class SiteSearch(HttpClient http)
     /// <summary>Null when the engine has no result.</summary>
     public async Task<FoundPost?> SearchAsync(SearchEngine engine, string header, CancellationToken ct)
     {
+        if (engine.Kind == EngineKind.NzbKing) return await new NzbKing(http, engine).FindAsync(header, ct);
         if (engine.Kind == EngineKind.WebPage)
         {
             string page = await http.GetStringAsync(engine.Address.Replace("{q}", E(header)).Replace("{words}", E(Separators().Replace(header, " "))), ct);
@@ -100,6 +103,8 @@ public sealed partial class SiteSearch(HttpClient http)
                 if (q.MaxDays <= 0) return r;
                 var recent = r.Items.Where(x => x.Date > DateTime.UtcNow.AddDays(-q.MaxDays)).ToList();
                 return r with { Items = recent, Next = recent.Count == r.Items.Count ? r.Next : -1 };
+            case EngineKind.NzbKing:
+                return await new NzbKing(http, e).ListAsync(q, start, ct);
             case EngineKind.Newznab:
                 // The interface knows no search by poster, so it only filters the results for words.
                 if (q.Words.Length == 0) throw new InvalidOperationException("can only search for words");
@@ -119,6 +124,7 @@ public sealed partial class SiteSearch(HttpClient http)
     {
         if (e.Problem() is { } problem) throw new InvalidOperationException(problem);
         if (e.Kind == EngineKind.WebPage) { await http.GetStringAsync(e.Address.Replace("{q}", "test").Replace("{words}", "test"), ct); return "The page answers"; }
+        if (e.Kind == EngineKind.NzbKing) await new NzbKing(http, e).KeepAliveAsync(ct);
         var r = await AskAsync(e, new ListQuery("linux"), 0, ct);
         return r.Items.Count > 0 ? "OK" : "Answers, but found nothing for \"linux\"";
     }
@@ -126,6 +132,7 @@ public sealed partial class SiteSearch(HttpClient http)
     /// <summary>The NZB of a result, from the first address that delivers one.</summary>
     public async Task<string> NzbAsync(SiteResult result, CancellationToken ct)
     {
+        if (result.Account is { Kind: EngineKind.NzbKing } account) return await new NzbKing(http, account).NzbAsync(result.Nzbs[0], ct);
         Exception? last = null;
         foreach (string address in result.Nzbs)
             try
