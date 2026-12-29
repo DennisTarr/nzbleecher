@@ -186,7 +186,7 @@ public sealed partial class MainForm
         AddTab("Browse Groups", page, Bar(
             G("Update", '\uE72C', Green, "Get new headers of the selected groups (F5)", () => Fetch(SelectedViews(), FetchKind.New, 0), true),
             Pair(Wide(Tool("Update all", '\uE895', Green, "Get new headers of all groups", () => Fetch(_views, FetchKind.New, 0))), G("Stop", '\uE711', Dark, "Stop the selected updates", () => SelectedViews().ForEach(v => v.Stop?.Cancel()))),
-            S("Download", '\uE896', Blue, "Download the selected posts (Enter)", DownloadPosts, true),
+            S("Download", '\uE896', Blue, "Download the selected posts (Space, Enter)", DownloadPosts, true),
             Pair(Wide(S("Read", '\uE8BC', Blue, "Show the selected message", () => _ = ReadPostAsync())), Wide(S("Save NZB", '\uE74E', Dark, "Save the selected posts as NZB files", SaveNzb))),
             Pair(_postFilter, checks)));
 
@@ -208,7 +208,7 @@ public sealed partial class MainForm
         _postList.RowColor = r => r < _postRows.Count && _postRows[r].File is not null ? Color.FromArgb(247, 249, 252) : null;
         _postList.ColumnClick += (_, e) => { (_postSort, _postDown) = (e.Column, e.Column == _postSort ? !_postDown : e.Column is 1 or 2 or 3); ShowPosts(); };
         _postList.RowDoubleClick += () => OpenPost();
-        _postList.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; if (SelectedPosts() is [var p] && p.Set.Text) OpenPost(); else DownloadPosts(); } };
+        _postList.OnKeys(DownloadPosts, () => { if (SelectedPosts() is [var p] && p.Set.Text) OpenPost(); else DownloadPosts(); });
         _postList.ContextMenuStrip = PostMenu();
         _postFilter.TextChanged += (_, _) => Delay();
         _onlyNew.CheckedChanged += (_, _) => ShowPosts();

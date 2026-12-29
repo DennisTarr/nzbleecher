@@ -36,7 +36,7 @@ public sealed partial class MainForm
         _results.GetCell = ResultCell;
         _results.ColumnClick += (_, e) => { (_resultSort, _resultDown) = (e.Column, e.Column == _resultSort ? !_resultDown : e.Column is 1 or 2 or 3); ShowResults(); };
         _results.RowDoubleClick += () => DownloadResults();
-        _results.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; DownloadResults(); } };
+        _results.OnKeys(DownloadResults, DownloadResults);
         foreach (var box in new[] { _words, _posterBox, _groupBox }) box.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; _ = SearchWordsAsync(false); } };
         _completeOnly.CheckedChanged += (_, _) => ShowResults();
         _maxDays.Value = Math.Clamp(_settings.SearchMaxDays, 0, 9999);
@@ -71,7 +71,7 @@ public sealed partial class MainForm
             Pair(_words, line),
             Pair(_posterBox, _groupBox),
             Tool("Search", '\uE721', Blue, "Search all active engines (Enter)", () => _ = SearchWordsAsync(false), true),
-            Pair(R("Download", '\uE896', Blue, "Download the selected results (Enter, double click)", DownloadResults), R("Save NZB", '\uE74E', Dark, "Save the selected results as NZB files", SaveResults)),
+            Pair(R("Download", '\uE896', Blue, "Download the selected results (Space, Enter, double click)", DownloadResults), R("Save NZB", '\uE74E', Dark, "Save the selected results as NZB files", SaveResults)),
             _moreButton,
             Pair(Wide(Tool("DynaSearch", '\uE734', Orange, "Repeat this search automatically: list or download new posts", SaveSearch)), Wide(Tool("Engines", '\uE774', Green, "Add, remove and test search engines", () => { using var d = new EnginesDialog(_settings); d.ShowDialog(this); }))),
         };

@@ -35,18 +35,14 @@ public sealed partial class MainForm
             OnWatch("On / Off", '\uE7E8', Orange, "Switch the selected searches on or off", s => { bool on = !s[0].Enabled; s.ForEach(x => x.Enabled = on); _settings.Save(); }, true),
             Tool("Check now", '\uE72C', Blue, "Check the selected searches now, or all active ones", () => CheckNow(SelectedWatches() is { Count: > 0 } s ? s : _settings.SavedSearches.Where(x => x.Enabled)), true),
             OnWatch("Delete", '\uE74D', Color.Firebrick, "Delete the selected searches and what they found", DeleteWatches, true),
-            Pair(OnMatch("Download", '\uE896', Blue, "Download the selected posts (Enter, double click)", DownloadMatches), OnMatch("Ignore", '\uE711', Dark, "Take the selected posts off the list, they are not found again (Del)", () => IgnoreMatches(SelectedMatches()))),
+            Pair(OnMatch("Download", '\uE896', Blue, "Download the selected posts (Space, Enter, double click)", DownloadMatches), OnMatch("Ignore", '\uE711', Dark, "Take the selected posts off the list, they are not found again (Del)", () => IgnoreMatches(SelectedMatches()))),
             Tool("Clear", '\uEA99', Orange, "Empty the list of found posts, they are not found again", () => { if (_matches.Count > 0 && MessageBox.Show(this, "Take all posts off this list? They are not found again.", Text, MessageBoxButtons.OKCancel) == DialogResult.OK) IgnoreMatches([.. _matches]); }, true)));
         _watches.GetCell = WatchCell;
         _watches.RowDoubleClick += () => { if (SelectedWatches() is [var s, ..]) EditWatch(s, s); };
         _matchList.GetCell = MatchCell;
         _matchList.RowDoubleClick += DownloadMatches;
-        _matchList.KeyDown += (_, e) =>
-        {
-            if (e.KeyCode is not (Keys.Enter or Keys.Delete)) return;
-            e.Handled = true;
-            if (e.KeyCode == Keys.Enter) DownloadMatches(); else IgnoreMatches(SelectedMatches());
-        };
+        _matchList.OnKeys(DownloadMatches, DownloadMatches);
+        _matchList.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) { e.Handled = true; IgnoreMatches(SelectedMatches()); } };
         var menu = new ContextMenuStrip();
         menu.Items.Add("Download", null, (_, _) => DownloadMatches());
         menu.Items.Add("Ignore", null, (_, _) => IgnoreMatches(SelectedMatches()));

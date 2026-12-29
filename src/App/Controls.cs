@@ -17,6 +17,22 @@ public sealed class FastList : ListView
     /// <summary>The row whose content is shown elsewhere. It stays highlighted when nothing is selected in this list.</summary>
     public Func<int, bool>? Current;
 
+    /// <summary>Space and Enter on selected rows. A key that is held down repeats itself, but acts only once.</summary>
+    public void OnKeys(Action space, Action enter)
+    {
+        bool held = false;
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyData is not (Keys.Space or Keys.Enter)) return;
+            e.Handled = e.SuppressKeyPress = true;
+            if (held) return;
+            held = true;
+            if (e.KeyData == Keys.Space) space(); else enter();
+        };
+        KeyUp += (_, e) => { if (e.KeyCode is Keys.Space or Keys.Enter) held = false; };
+        LostFocus += (_, _) => held = false;
+    }
+
     public FastList(params (string Title, int Width, bool Right)[] columns)
     {
         View = View.Details; FullRowSelect = true; VirtualMode = true; OwnerDraw = true; HideSelection = false;
